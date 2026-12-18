@@ -14,8 +14,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-# Build a multipage PDF from images in a Google Drive "Shared with me"
-# folder, then upload it one level above the source folder.
+# Build a multipage PDF from images in a Google Drive folder, then upload
+# it one level above the source folder.
 #
 # Source deletion is opt-in and has additional safeguards. By default, the
 # source folder is kept.
@@ -24,8 +24,9 @@ set -Eeuo pipefail
 
 SCRIPT_NAME="${0##*/}"
 REMOTE="${RCLONE_REMOTE:-gdrive-study}"
-DRIVE_FLAGS=(--drive-shared-with-me --drive-use-trash=true)
+DRIVE_FLAGS=(--drive-use-trash=true)
 
+LOCATION=""
 REMOTE_DIR=""
 PDF_NAME=""
 ASSUME_YES=false
@@ -41,13 +42,14 @@ usage() {
     cat <<EOF_USAGE
 Usage: $SCRIPT_NAME [options]
 
-Download images from a Google Drive "Shared with me" folder, merge them
-into one multipage PDF, and upload the PDF one level above the source folder.
+Download images from a Google Drive folder, merge them into one multipage
+PDF, and upload the PDF one level above the source folder.
 
 By default, the source folder is NOT deleted.
 
 Options:
-  -d, --dir PATH       Source folder path relative to "Shared with me"
+  -d, --dir PATH       Source folder path relative to the selected location
+  -l, --location NAME  Source location: personal or shared-with-me
   -r, --remote NAME    rclone remote name (default: $REMOTE)
   -o, --output NAME    Output PDF filename (default: <folder name>.pdf)
   -n, --no-upload      Do not upload; save the PDF in the current directory
@@ -216,7 +218,7 @@ browse_folders() {
             menu+=("${name}/")
         done
 
-        pick_one "Browsing: /${current}" "${menu[@]}" || die 'Cancelled.'
+        pick_one "Browsing $LOCATION_LABEL: /${current}" "${menu[@]}" || die 'Cancelled.'
 
         case "$PICKED" in
             "$SELECT")
@@ -239,6 +241,16 @@ browse_folders() {
     done
 }
 
+select_location() {
+    local -a locations=('Personal' 'Shared with me')
+
+    pick_one 'Select Google Drive location' "${locations[@]}" || die 'Cancelled.'
+    case "$PICKED" in
+        'Personal') LOCATION='personal' ;;
+        'Shared with me') LOCATION='shared-with-me' ;;
+    esac
+}
+
 while (($# > 0)); do
     case "$1" in
         -d|--dir)
@@ -249,6 +261,11 @@ while (($# > 0)); do
         -r|--remote)
             (($# >= 2)) || die "Missing value for $1"
             REMOTE="$2"
+            shift 2
+            ;;
+        -l|--location)
+            (($# >= 2)) || die "Missing value for $1"
+            LOCATION="$2"
             shift 2
             ;;
         -o|--output)
@@ -318,7 +335,31 @@ else
     die 'ImageMagick not found (need "magick" or "convert").'
 fi
 
+case "$LOCATION" in
+    ''|personal|shared-with-me) ;;
+    *) die "Invalid location '$LOCATION'. Use 'personal' or 'shared-with-me'." ;;
+esac
+
 resolve_remote
+
+if [[ -z "$LOCATION" ]]; then
+    if [[ -z "$REMOTE_DIR" && -t 0 ]]; then
+        select_location
+    else
+        # Preserve the existing --dir behavior for callers that omit --location.
+        LOCATION='shared-with-me'
+    fi
+fi
+
+case "$LOCATION" in
+    personal)
+        LOCATION_LABEL='Personal'
+        ;;
+    shared-with-me)
+        LOCATION_LABEL='Shared with me'
+        DRIVE_FLAGS+=(--drive-shared-with-me)
+        ;;
+esac
 
 if [[ -z "$REMOTE_DIR" ]]; then
     [[ -t 0 ]] || die 'No folder given. Use --dir PATH when not running interactively.'
@@ -327,10 +368,10 @@ fi
 
 REMOTE_DIR="$(normalize_source_path "$REMOTE_DIR")"
 SOURCE_REMOTE="${REMOTE}:${REMOTE_DIR}"
-printf '\nSource folder: %s\n' "$SOURCE_REMOTE"
+printf '\nSource location: %s\nSource folder: %s\n' "$LOCATION_LABEL" "$SOURCE_REMOTE"
 
 rclone lsd "$SOURCE_REMOTE" "${DRIVE_FLAGS[@]}" --max-depth 1 >/dev/null 2>&1 ||
-    die "Source folder not found or not accessible in Shared with me: $SOURCE_REMOTE"
+    die "Source folder not found or not accessible in $LOCATION_LABEL: $SOURCE_REMOTE"
 
 if [[ -z "$PDF_NAME" ]]; then
     default_name="${REMOTE_DIR##*/}.pdf"
@@ -359,9 +400,9 @@ if [[ "$NO_UPLOAD" == false ]]; then
         DEST_DIR="$(parent_of "$REMOTE_DIR")"
         if [[ -z "$DEST_DIR" ]]; then
             if [[ "$DELETE_SOURCE" == true ]]; then
-                die 'The source is at the top level of Shared with me. A safe parent destination is unavailable; source deletion is refused.'
+                die "The source is at the top level of $LOCATION_LABEL. A safe parent destination is unavailable; source deletion is refused."
             fi
-            warn 'The source is at the top level of Shared with me; no parent destination is available.'
+            warn "The source is at the top level of $LOCATION_LABEL; no parent destination is available."
             warn 'Falling back to upload into the source folder. The source will be kept.'
             DEST_DIR="$REMOTE_DIR"
         fi

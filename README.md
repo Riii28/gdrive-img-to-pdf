@@ -1,12 +1,12 @@
 # Google Drive Image to PDF
 
-A Bash utility to download images from a Google Drive **Shared with me** folder, combine them into a single multipage PDF, and upload the result back to Google Drive.
+A Bash utility to download images from a Google Drive **Personal** or **Shared with me** folder, combine them into a single multipage PDF, and upload the result back to Google Drive.
 
 The PDF is generated in a temporary directory and automatically removed after a successful upload. You can also use `--no-upload` to save the PDF locally.
 
 ## Features
 
-- Browse Google Drive shared folders interactively.
+- Choose between Personal and Shared with me, then browse folders interactively.
 - Fuzzy folder selection with `fzf` (optional).
 - Automatically falls back to a numbered menu when `fzf` is unavailable.
 - Combine multiple images into a single multipage PDF.
@@ -75,7 +75,7 @@ Alternatively, specify a remote directly using `--remote`:
 ./script.sh --remote mydrive
 ```
 
-The remote must have access to the relevant folder in Google Drive's **Shared with me** section.
+The remote must have access to the relevant Google Drive location.
 
 ## Usage
 
@@ -89,20 +89,33 @@ Run the script without arguments:
 
 The script will:
 
-1. Display available folders in Google Drive's Shared with me.
-2. Allow you to navigate through folders.
-3. Let you select the source folder.
-4. Ask for the output PDF filename.
-5. Display the detected images and their processing order.
-6. Ask for confirmation before generating the PDF.
-7. Generate and upload the PDF.
+1. Let you choose **Personal** or **Shared with me**.
+2. Display available folders in that location.
+3. Allow you to navigate through folders.
+4. Let you select the source folder.
+5. Ask for the output PDF filename.
+6. Display the detected images and their processing order.
+7. Ask for confirmation before generating the PDF.
+8. Generate and upload the PDF.
 
 ### Specify a source folder
 
-Skip the interactive folder browser by providing a folder path:
+Skip the interactive location and folder selection by providing a folder path. For backwards compatibility, `--dir` without `--location` uses **Shared with me**:
 
 ```bash
 ./script.sh --dir "Study/Mathematics"
+```
+
+Choose a Personal Drive folder:
+
+```bash
+./script.sh --location personal --dir "Study/Mathematics"
+```
+
+Choose a folder in Shared with me explicitly:
+
+```bash
+./script.sh --location shared-with-me --dir "Study/Mathematics"
 ```
 
 ### Save the PDF locally
@@ -149,7 +162,8 @@ This may produce significantly larger PDF files.
 
 | Option | Description |
 |---|---|
-| `-d, --dir PATH` | Source folder path. Skips interactive folder selection. |
+| `-d, --dir PATH` | Source folder path relative to the selected location. Skips interactive folder selection. |
+| `-l, --location NAME` | Source location: `personal` or `shared-with-me`. Without this option, interactive browsing asks for a location; `--dir` defaults to `shared-with-me` for compatibility. |
 | `-r, --remote NAME` | Specify the rclone remote. Default: `gdrive-study`. |
 | `-o, --output NAME` | Specify the output PDF filename. |
 | `-n, --no-upload` | Save the PDF locally without uploading. |
@@ -243,10 +257,10 @@ Skip confirmation prompts:
 
 ## Notes
 
-- The script only accesses Google Drive folders available through `rclone`'s `--drive-shared-with-me` flag.
+- The script uses rclone's `--drive-shared-with-me` flag only for the **Shared with me** location.
 - Uploading requires sufficient write permissions on the destination folder.
 - By default, the destination is the parent folder of the selected source folder.
-- If the source folder is at the root of Shared with me, the script falls back to uploading into the source folder.
+- If the source folder is at the root of the selected location, the script falls back to uploading into the source folder.
 - Temporary files are automatically removed when the script exits.
 - When using `--no-upload`, the generated PDF remains in the current working directory.
 - Existing files require confirmation before being overwritten, unless `--yes` is specified.
